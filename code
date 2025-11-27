@@ -1,0 +1,147 @@
+import os
+import wget
+import pandas as pd
+from sklearn.preprocessing import LabelEncoder, MinMaxScaler
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+# =============================================================================
+# NSL-KDD Network Intrusion Detection Script
+# 
+# This script downloads the NSL-KDD dataset, preprocesses it (encoding, scaling),
+# and trains a Random Forest classifier to detect network attacks.
+#
+# Changes made:
+# 1. Added check to skip downloading if files already exist in 'data/' folder.
+# 2. Fixed UnicodeEncodeError by replacing special arrow character with '->'.
+# =============================================================================
+
+# ================================
+# STEP 1: Download Dataset
+# ================================
+
+print("[INFO] Creating 'data' directory (if not exists)...")
+os.makedirs('data', exist_ok=True)
+print("[SUCCESS] Directory ready.")
+
+# URLs
+url = 'https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTrain+.txt'
+test_url = 'https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTest+.txt'
+
+# Download
+if not os.path.exists('data/KDDTrain+.txt'):
+    print("[INFO] Downloading training dataset...")
+    wget.download(url, out='data/KDDTrain+.txt')
+    print("\n[SUCCESS] Training dataset downloaded.")
+else:
+    print("[INFO] Training dataset already exists. Skipping download.")
+
+if not os.path.exists('data/KDDTest+.txt'):
+    print("[INFO] Downloading test dataset...")
+    wget.download(test_url, out='data/KDDTest+.txt')
+    print("\n[SUCCESS] Test dataset downloaded.\n")
+else:
+    print("[INFO] Test dataset already exists. Skipping download.")
+
+# ================================
+# STEP 2: Load Dataset
+# ================================
+
+print("[INFO] Defining column names...")
+column_names = [
+    "duration", "protocol_type", "service", "flag", "src_bytes", "dst_bytes",
+    "land", "wrong_fragment", "urgent", "hot", "num_failed_logins", "logged_in",
+    "num_compromised", "root_shell", "su_attempted", "num_root", "num_file_creations",
+    "num_shells", "num_access_files", "num_outbound_cmds", "is_host_login",
+    "is_guest_login", "count", "srv_count", "serror_rate", "srv_serror_rate",
+    "rerror_rate", "srv_rerror_rate", "same_srv_rate", "diff_srv_rate",
+    "srv_diff_host_rate", "dst_host_count", "dst_host_srv_count",
+    "dst_host_same_srv_rate", "dst_host_diff_srv_rate",
+    "dst_host_same_src_port_rate", "dst_host_srv_diff_host_rate",
+    "dst_host_serror_rate", "dst_host_srv_serror_rate", "dst_host_rerror_rate",
+    "dst_host_srv_rerror_rate", "label", "difficulty_level"
+]
+
+print("[INFO] Reading training data...")
+train_df = pd.read_csv('data/KDDTrain+.txt', names=column_names)
+print(f"[SUCCESS] Training data loaded: {len(train_df)} records.")
+
+print("[INFO] Reading test data...")
+test_df = pd.read_csv('data/KDDTest+.txt', names=column_names)
+print(f"[SUCCESS] Test data loaded: {len(test_df)} records.\n")
+
+# Drop 'difficulty_level'
+print("[INFO] Dropping 'difficulty_level' column...")
+train_df = train_df.drop(columns=["difficulty_level"])
+test_df = test_df.drop(columns=["difficulty_level"])
+print("[SUCCESS] Column dropped.\n")
+
+# ================================
+# STEP 3: Preprocess Function
+# ================================
+
+def preprocess(df, name=""):
+    print(f"[INFO] Starting preprocessing for {name} dataset...")
+    df = df.copy()
+
+    # Convert labels: normal = 0, attack = 1
+    print("[STEP] Encoding labels: 'normal' -> 0, 'attack' -> 1")
+    df['label'] = df['label'].apply(lambda x: 0 if str(x).strip() == 'normal' else 1)
+
+    # Encode categorical features
+    categorical_cols = ['protocol_type', 'service', 'flag']
+    print(f"[STEP] Encoding categorical columns: {categorical_cols}")
+    for col in categorical_cols:
+        le = LabelEncoder()
+        df[col] = le.fit_transform(df[col].astype(str))
+        print(f"    [OK] Encoded {col}")
+
+    # Scale numeric features
+    print("[STEP] Scaling numeric features using MinMaxScaler...")
+    scaler = MinMaxScaler()
+    df[df.columns.drop('label')] = scaler.fit_transform(df[df.columns.drop('label')])
+
+    print(f"[SUCCESS] Preprocessing complete for {name} dataset.\n")
+    return df
+
+# Preprocess
+train_df = preprocess(train_df, name="TRAIN")
+test_df = preprocess(test_df, name="TEST")
+
+# ================================
+# STEP 4: Split Data
+# ================================
+
+print("[INFO] Splitting features and labels...")
+X_train, y_train = train_df.drop('label', axis=1), train_df['label']
+X_test, y_test = test_df.drop('label', axis=1), test_df['label']
+print("[SUCCESS] Split complete.")
+print(f"[INFO] X_train shape: {X_train.shape}")
+print(f"[INFO] y_train shape: {y_train.shape}")
+print(f"[INFO] X_test  shape: {X_test.shape}")
+print(f"[INFO] y_test  shape: {y_test.shape}")
+
+# ================================
+# STEP 5: Train Model
+# ================================
+
+print("\n[INFO] Training RandomForestClassifier...")
+model = RandomForestClassifier(n_estimators=100, random_state=42)
+model.fit(X_train, y_train)
+print("[SUCCESS] Model training complete.")
+
+# ================================
+# STEP 6: Evaluate Model
+# ================================
+
+print("\n[INFO] Evaluating model on test set...")
+y_pred = model.predict(X_test)
+
+accuracy = accuracy_score(y_test, y_pred)
+print(f"[RESULT] Accuracy: {accuracy:.4f}\n")
+
+print("[RESULT] Classification Report:")
+print(classification_report(y_test, y_pred, target_names=["Normal", "Attack"]))
+
+print("[RESULT] Confusion Matrix:")
+print(confusion_matrix(y_test, y_pred))
