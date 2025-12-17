@@ -1,147 +1,200 @@
-import os
-import wget
+# =====================================================
+# Intrusion Detection System using Machine Learning
+# Auto-supports NSL-KDD and CIC-IDS 2017
+# =====================================================
+
+# -------------------------
+# 1. Import Required Libraries
+# -------------------------
+import numpy as np
 import pandas as pd
-from sklearn.preprocessing import LabelEncoder, MinMaxScaler
-from sklearn.ensemble import RandomForestClassifier
+import glob
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder, StandardScaler
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
-# =============================================================================
-# NSL-KDD Network Intrusion Detection Script
-# 
-# This script downloads the NSL-KDD dataset, preprocesses it (encoding, scaling),
-# and trains a Random Forest classifier to detect network attacks.
-#
-# Changes made:
-# 1. Added check to skip downloading if files already exist in 'data/' folder.
-# 2. Fixed UnicodeEncodeError by replacing special arrow character with '->'.
-# =============================================================================
+from sklearn.linear_model import LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
+from sklearn.ensemble import RandomForestClassifier
 
-# ================================
-# STEP 1: Download Dataset
-# ================================
+import warnings
+warnings.filterwarnings("ignore")
 
-print("[INFO] Creating 'data' directory (if not exists)...")
-os.makedirs('data', exist_ok=True)
-print("[SUCCESS] Directory ready.")
+# =====================================================
+# 2. SELECT DATASET (CHANGE ONLY THIS)
+# =====================================================
+DATASET = "CIC-IDS"      # "NSL-KDD" or "CIC-IDS"
 
-# URLs
-url = 'https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTrain+.txt'
-test_url = 'https://raw.githubusercontent.com/defcom17/NSL_KDD/master/KDDTest+.txt'
+# =====================================================
+# 3. LOAD DATASET
+# =====================================================
+def load_dataset(dataset_name):
 
-# Download
-if not os.path.exists('data/KDDTrain+.txt'):
-    print("[INFO] Downloading training dataset...")
-    wget.download(url, out='data/KDDTrain+.txt')
-    print("\n[SUCCESS] Training dataset downloaded.")
-else:
-    print("[INFO] Training dataset already exists. Skipping download.")
+    # ---------- NSL-KDD ----------
+    if dataset_name == "NSL-KDD":
+        print("\n🔹 Loading NSL-KDD Dataset...")
 
-if not os.path.exists('data/KDDTest+.txt'):
-    print("[INFO] Downloading test dataset...")
-    wget.download(test_url, out='data/KDDTest+.txt')
-    print("\n[SUCCESS] Test dataset downloaded.\n")
-else:
-    print("[INFO] Test dataset already exists. Skipping download.")
+        columns = [
+            'duration','protocol_type','service','flag','src_bytes',
+            'dst_bytes','land','wrong_fragment','urgent','hot',
+            'num_failed_logins','logged_in','num_compromised',
+            'root_shell','su_attempted','num_root','num_file_creations',
+            'num_shells','num_access_files','num_outbound_cmds',
+            'is_host_login','is_guest_login','count','srv_count',
+            'serror_rate','srv_serror_rate','rerror_rate',
+            'srv_rerror_rate','same_srv_rate','diff_srv_rate',
+            'srv_diff_host_rate','dst_host_count','dst_host_srv_count',
+            'dst_host_same_srv_rate','dst_host_diff_srv_rate',
+            'dst_host_same_src_port_rate','dst_host_srv_diff_host_rate',
+            'dst_host_serror_rate','dst_host_srv_serror_rate',
+            'dst_host_rerror_rate','dst_host_srv_rerror_rate',
+            'label'
+        ]
 
-# ================================
-# STEP 2: Load Dataset
-# ================================
+        df = pd.read_csv("KDDTrain+.txt", names=columns)
+        return df
 
-print("[INFO] Defining column names...")
-column_names = [
-    "duration", "protocol_type", "service", "flag", "src_bytes", "dst_bytes",
-    "land", "wrong_fragment", "urgent", "hot", "num_failed_logins", "logged_in",
-    "num_compromised", "root_shell", "su_attempted", "num_root", "num_file_creations",
-    "num_shells", "num_access_files", "num_outbound_cmds", "is_host_login",
-    "is_guest_login", "count", "srv_count", "serror_rate", "srv_serror_rate",
-    "rerror_rate", "srv_rerror_rate", "same_srv_rate", "diff_srv_rate",
-    "srv_diff_host_rate", "dst_host_count", "dst_host_srv_count",
-    "dst_host_same_srv_rate", "dst_host_diff_srv_rate",
-    "dst_host_same_src_port_rate", "dst_host_srv_diff_host_rate",
-    "dst_host_serror_rate", "dst_host_srv_serror_rate", "dst_host_rerror_rate",
-    "dst_host_srv_rerror_rate", "label", "difficulty_level"
-]
+    # ---------- CIC-IDS 2017 ----------
+    elif dataset_name == "CIC-IDS":
+        print("\n🔹 Loading CIC-IDS 2017 Dataset...")
 
-print("[INFO] Reading training data...")
-train_df = pd.read_csv('data/KDDTrain+.txt', names=column_names)
-print(f"[SUCCESS] Training data loaded: {len(train_df)} records.")
+        csv_files = glob.glob("MachineLearningCVE/*.csv")
 
-print("[INFO] Reading test data...")
-test_df = pd.read_csv('data/KDDTest+.txt', names=column_names)
-print(f"[SUCCESS] Test data loaded: {len(test_df)} records.\n")
+        if len(csv_files) == 0:
+            raise FileNotFoundError(
+                "❌ No CSV files found! Place CIC-IDS CSVs inside 'MachineLearningCSV/' folder"
+            )
 
-# Drop 'difficulty_level'
-print("[INFO] Dropping 'difficulty_level' column...")
-train_df = train_df.drop(columns=["difficulty_level"])
-test_df = test_df.drop(columns=["difficulty_level"])
-print("[SUCCESS] Column dropped.\n")
+        df_list = []
+        for file in csv_files:
+            print("Loading:", file)
+            temp = pd.read_csv(file)
+            df_list.append(temp)
 
-# ================================
-# STEP 3: Preprocess Function
-# ================================
+        df = pd.concat(df_list, ignore_index=True)
 
-def preprocess(df, name=""):
-    print(f"[INFO] Starting preprocessing for {name} dataset...")
-    df = df.copy()
+        # Standardize label column
+        df.columns = df.columns.str.strip()
+        df.rename(columns={"Label": "label"}, inplace=True)
 
-    # Convert labels: normal = 0, attack = 1
-    print("[STEP] Encoding labels: 'normal' -> 0, 'attack' -> 1")
-    df['label'] = df['label'].apply(lambda x: 0 if str(x).strip() == 'normal' else 1)
+        return df
 
-    # Encode categorical features
-    categorical_cols = ['protocol_type', 'service', 'flag']
-    print(f"[STEP] Encoding categorical columns: {categorical_cols}")
-    for col in categorical_cols:
-        le = LabelEncoder()
-        df[col] = le.fit_transform(df[col].astype(str))
-        print(f"    [OK] Encoded {col}")
+    else:
+        raise ValueError("❌ Invalid DATASET selection")
 
-    # Scale numeric features
-    print("[STEP] Scaling numeric features using MinMaxScaler...")
-    scaler = MinMaxScaler()
-    df[df.columns.drop('label')] = scaler.fit_transform(df[df.columns.drop('label')])
+# Load dataset
+df = load_dataset(DATASET)
 
-    print(f"[SUCCESS] Preprocessing complete for {name} dataset.\n")
-    return df
+# =====================================================
+# 4. BASIC EXPLORATION
+# =====================================================
+print("\nDataset Shape:", df.shape)
+print("\nLabel Distribution:\n", df['label'].value_counts().head())
 
-# Preprocess
-train_df = preprocess(train_df, name="TRAIN")
-test_df = preprocess(test_df, name="TEST")
+# =====================================================
+# 5. DATA PREPROCESSING
+# =====================================================
 
-# ================================
-# STEP 4: Split Data
-# ================================
+# --- Convert labels to binary ---
+def convert_labels(label):
+    if str(label).lower() in ["normal", "benign"]:
+        return 0   # Normal
+    else:
+        return 1   # Attack
 
-print("[INFO] Splitting features and labels...")
-X_train, y_train = train_df.drop('label', axis=1), train_df['label']
-X_test, y_test = test_df.drop('label', axis=1), test_df['label']
-print("[SUCCESS] Split complete.")
-print(f"[INFO] X_train shape: {X_train.shape}")
-print(f"[INFO] y_train shape: {y_train.shape}")
-print(f"[INFO] X_test  shape: {X_test.shape}")
-print(f"[INFO] y_test  shape: {y_test.shape}")
+df['label'] = df['label'].apply(convert_labels)
 
-# ================================
-# STEP 5: Train Model
-# ================================
+# --- Handle categorical features ---
+categorical_cols = df.select_dtypes(include=['object']).columns
 
-print("\n[INFO] Training RandomForestClassifier...")
-model = RandomForestClassifier(n_estimators=100, random_state=42)
-model.fit(X_train, y_train)
-print("[SUCCESS] Model training complete.")
+le = LabelEncoder()
+for col in categorical_cols:
+    df[col] = le.fit_transform(df[col].astype(str))
 
-# ================================
-# STEP 6: Evaluate Model
-# ================================
+# --- Handle missing and infinite values ---
+df.replace([np.inf, -np.inf], np.nan, inplace=True)
+df.fillna(df.mean(numeric_only=True), inplace=True)
 
-print("\n[INFO] Evaluating model on test set...")
-y_pred = model.predict(X_test)
+# =====================================================
+# 6. FEATURE & TARGET SPLIT
+# =====================================================
+X = df.drop('label', axis=1)
+y = df['label']
 
-accuracy = accuracy_score(y_test, y_pred)
-print(f"[RESULT] Accuracy: {accuracy:.4f}\n")
+# =====================================================
+# 7. FEATURE SCALING
+# =====================================================
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
 
-print("[RESULT] Classification Report:")
-print(classification_report(y_test, y_pred, target_names=["Normal", "Attack"]))
+# =====================================================
+# 8. TRAIN-TEST SPLIT
+# =====================================================
+X_train, X_test, y_train, y_test = train_test_split(
+    X_scaled, y,
+    test_size=0.25,
+    random_state=42,
+    stratify=y
+)
 
-print("[RESULT] Confusion Matrix:")
-print(confusion_matrix(y_test, y_pred))
+print("\nTraining Samples:", X_train.shape)
+print("Testing Samples :", X_test.shape)
+
+# =====================================================
+# 9. MODEL TRAINING
+# =====================================================
+models = {
+    "Logistic Regression": LogisticRegression(max_iter=1000),
+    "Decision Tree": DecisionTreeClassifier(),
+    "Random Forest": RandomForestClassifier(n_estimators=100, n_jobs=-1)
+}
+
+results = {}
+
+for name, model in models.items():
+    print(f"\n🚀 Training {name}...")
+    model.fit(X_train, y_train)
+    y_pred = model.predict(X_test)
+
+    acc = accuracy_score(y_test, y_pred)
+    results[name] = acc
+
+    print(f"Accuracy: {acc:.4f}")
+    print(classification_report(y_test, y_pred))
+
+# =====================================================
+# 10. BEST MODEL SELECTION
+# =====================================================
+best_model_name = max(results, key=results.get)
+best_model = models[best_model_name]
+
+print("\n🏆 Best Model:", best_model_name)
+print("Best Accuracy:", results[best_model_name])
+
+# =====================================================
+# 11. CONFUSION MATRIX
+# =====================================================
+cm = confusion_matrix(y_test, best_model.predict(X_test))
+
+plt.figure(figsize=(6,4))
+sns.heatmap(cm, annot=True, fmt="d", cmap="Blues")
+plt.title(f"Confusion Matrix - {best_model_name}")
+plt.xlabel("Predicted")
+plt.ylabel("Actual")
+plt.savefig("confusion_matrix.png")
+print("Confusion matrix saved to confusion_matrix.png")
+
+# =====================================================
+# 12. REAL-TIME PREDICTION FUNCTION
+# =====================================================
+def predict_intrusion(sample):
+    sample = np.array(sample).reshape(1, -1)
+    sample = scaler.transform(sample)
+    prediction = best_model.predict(sample)
+
+    return "Normal Traffic" if prediction[0] == 0 else "Intrusion Detected"
+
+print("\n✅ Intrusion Detection System Ready")
